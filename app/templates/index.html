@@ -1,0 +1,211 @@
+
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8">
+    <title>Pizza Order</title>
+    <style>
+        body {
+            font-family: 'Segoe UI', Arial, sans-serif;
+            background: #f7f7f7;
+            margin: 0;
+            padding: 0;
+        }
+        .container {
+            max-width: 600px;
+            margin: 40px auto;
+            background: #fff;
+            border-radius: 10px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+            padding: 32px 28px 28px 28px;
+        }
+        h1 {
+            text-align: center;
+            color: #d35400;
+            margin-bottom: 24px;
+        }
+        form {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+            margin-bottom: 24px;
+        }
+        label {
+            font-weight: 500;
+            margin-bottom: 4px;
+        }
+        input[type="text"] {
+            padding: 8px 10px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+            font-size: 1rem;
+        }
+        button {
+            background: #d35400;
+            color: #fff;
+            border: none;
+            border-radius: 5px;
+            padding: 10px 0;
+            font-size: 1rem;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+        button:hover {
+            background: #e67e22;
+        }
+        .order-list {
+            margin-top: 30px;
+        }
+        .order-item {
+            border: 1px solid #e0e0e0;
+            background: #fafafa;
+            border-radius: 7px;
+            padding: 14px 18px;
+            margin-bottom: 14px;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+        }
+        .order-item strong {
+            color: #d35400;
+        }
+        .success {
+            color: #27ae60;
+            text-align: center;
+            margin-bottom: 16px;
+        }
+        .error {
+            color: #c0392b;
+            text-align: center;
+            margin-bottom: 16px;
+        }
+        .order-actions {
+            margin-top: 8px;
+            display: flex;
+            gap: 10px;
+        }
+        @media (max-width: 700px) {
+            .container { padding: 16px 4vw; }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>Pizza Order App</h1>
+        <div id="messages"></div>
+        <form id="orderForm">
+            <div>
+                <label for="pizzaType">Pizza Type</label>
+                <input type="text" id="pizzaType" placeholder="e.g. Margherita" required>
+            </div>
+            <div>
+                <label for="toppings">Toppings <span style="font-weight:400; color:#888;">(comma separated, at least 2)</span></label>
+                <input type="text" id="toppings" placeholder="e.g. cheese, tomato" required>
+            </div>
+            <button type="submit">Create Order</button>
+        </form>
+        <div class="order-list">
+            <h2 style="margin-bottom:10px;">Current Orders</h2>
+            <div id="orders"></div>
+        </div>
+    </div>
+    <script>
+        async function fetchOrders() {
+            // No GET /orders endpoint, so we keep local state
+            // Instead, reload after each action
+        }
+
+        function showMessage(msg, isError = false) {
+            const messages = document.getElementById('messages');
+            messages.innerHTML = `<div class="${isError ? 'error' : 'success'}">${msg}</div>`;
+            setTimeout(() => { messages.innerHTML = ''; }, 3000);
+        }
+
+        async function loadOrders() {
+            // We'll keep a local cache by creating orders and storing them in window.orders
+            // This is a workaround since the backend does not provide a GET /orders endpoint
+            const ordersDiv = document.getElementById('orders');
+            ordersDiv.innerHTML = '';
+            if (!window.orders) window.orders = [];
+            if (window.orders.length === 0) {
+                ordersDiv.innerHTML = '<em>No orders yet.</em>';
+                return;
+            }
+            window.orders.forEach(order => {
+                const div = document.createElement('div');
+                div.className = 'order-item';
+                div.innerHTML = `
+                    <strong>Order #${order.id}</strong>
+                    <span>Pizza: <b>${order.pizza_type}</b></span>
+                    <span>Toppings: ${order.toppings.join(', ')}</span>
+                    <span>Status: <b style="color:${order.status==='checked_out'?'#27ae60':'#d35400'}">${order.status.replace('_',' ')}</b></span>
+                    <div class="order-actions">
+                        <button onclick="removeOrder(${order.id})">Remove</button>
+                        ${order.status === 'pending' ? `<button onclick=\"checkoutOrder(${order.id})\">Checkout</button>` : ''}
+                    </div>
+                `;
+                ordersDiv.appendChild(div);
+            });
+        }
+
+        document.getElementById('orderForm').onsubmit = async function(e) {
+            e.preventDefault();
+            const pizzaType = document.getElementById('pizzaType').value;
+            const toppings = document.getElementById('toppings').value.split(',').map(t => t.trim()).filter(Boolean);
+            if (toppings.length < 2) {
+                showMessage('Please enter at least two toppings.', true);
+                return;
+            }
+            try {
+                const res = await fetch('/order', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pizza_type: pizzaType, toppings })
+                });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to create order');
+                if (!window.orders) window.orders = [];
+                window.orders.push(data);
+                showMessage('Order created!');
+                document.getElementById('orderForm').reset();
+                loadOrders();
+            } catch (err) {
+                showMessage(err.message, true);
+            }
+        };
+
+        window.removeOrder = async function(orderId) {
+            try {
+                const res = await fetch(`/order/${orderId}`, { method: 'DELETE' });
+                const data = await res.json();
+                if (!res.ok) throw new Error(data.error || 'Failed to delete order');
+                window.orders = window.orders.filter(o => o.id !== orderId);
+                showMessage('Order removed!');
+                loadOrders();
+            } catch (err) {
+                showMessage(err.message, true);
+            }
+        };
+
+        window.checkoutOrder = async function(orderId) {
+            try {
+                const res = await fetch(`/checkout/${orderId}`, { method: 'POST' });
+                if (res.redirected) {
+                    window.orders = window.orders.map(o => o.id === orderId ? { ...o, status: 'checked_out' } : o);
+                    window.location.href = res.url;
+                } else {
+                    const data = await res.json();
+                    throw new Error(data.error || 'Checkout failed');
+                }
+            } catch (err) {
+                showMessage(err.message, true);
+            }
+        };
+
+        // Initialize
+        window.orders = [];
+        loadOrders();
+    </script>
+</body>
+</html>
